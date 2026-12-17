@@ -4,18 +4,30 @@ import { SeasonStorageService } from './season-storage.service';
 import type {
   DivisionChampionRecord,
   DivisionName,
+  LeagueChampionRecord,
+  LeagueName,
   SeasonRecord,
   TeamSeasonRecord,
 } from './season-storage.service';
 
 type Division = DivisionName;
+type League = LeagueName;
 type Lane = 'away' | 'home';
-type PlayoffStage = 'not-started' | 'tiebreaker' | 'world-series' | 'complete';
+type PlayoffStage =
+  | 'not-started'
+  | 'tiebreaker'
+  | 'wild-card'
+  | 'division-series'
+  | 'league-championship'
+  | 'world-series'
+  | 'complete';
+type SeriesRound = Exclude<PlayoffStage, 'not-started' | 'tiebreaker' | 'complete'>;
 
 interface Team {
   name: string;
   abbreviation: string;
   division: Division;
+  league: League;
   color: string;
 }
 
@@ -35,29 +47,266 @@ interface DivisionWinner {
 }
 
 interface TiebreakerState {
-  division: Division;
+  label: string;
+  purpose:
+    | { kind: 'division'; division: Division }
+    | { kind: 'wild-card'; league: League; secureTeams: Team[] }
+    | { kind: 'seed'; league: League; pool: 'division-winners' | 'wild-cards' }
+    | { kind: 'league-series-home-field'; league: League }
+    | { kind: 'world-series-home-field' };
   candidates: Team[];
-  pairings: Array<[Team, Team]>;
-  pairingIndex: number;
+  slots: number;
+  gameNumber: number;
+  eliminated: Team[];
+}
+
+interface SeededTeam {
+  team: Team;
+  seed: number;
+  divisionChampion: boolean;
+}
+
+interface PlayoffSeries {
+  id: string;
+  round: SeriesRound;
+  league: League | null;
+  highSeed: Team;
+  lowSeed: Team;
   wins: Record<string, number>;
+  gameNumber: number;
 }
 
 const TEAMS: Team[] = [
-  { name: 'Twins', abbreviation: 'MIN', division: 'American', color: '#b8343b' },
-  { name: 'Royals', abbreviation: 'KC', division: 'American', color: '#315b9d' },
-  { name: 'Tigers', abbreviation: 'DET', division: 'American', color: '#c76a31' },
-  { name: 'Guardians', abbreviation: 'CLE', division: 'American', color: '#913d52' },
-  { name: 'White Sox', abbreviation: 'CWS', division: 'American', color: '#3e4a56' },
-  { name: 'Cubs', abbreviation: 'CHC', division: 'National', color: '#315c9b' },
-  { name: 'Brewers', abbreviation: 'MIL', division: 'National', color: '#bd8a2c' },
-  { name: 'Cardinals', abbreviation: 'STL', division: 'National', color: '#b63e49' },
-  { name: 'Giants', abbreviation: 'SF', division: 'National', color: '#c46b32' },
-  { name: 'Dodgers', abbreviation: 'LAD', division: 'National', color: '#3971b9' },
+  {
+    name: 'Orioles',
+    abbreviation: 'BAL',
+    division: 'American East',
+    league: 'American',
+    color: '#d56832',
+  },
+  {
+    name: 'Red Sox',
+    abbreviation: 'BOS',
+    division: 'American East',
+    league: 'American',
+    color: '#b8343b',
+  },
+  {
+    name: 'Yankees',
+    abbreviation: 'NYY',
+    division: 'American East',
+    league: 'American',
+    color: '#34445a',
+  },
+  {
+    name: 'Rays',
+    abbreviation: 'TB',
+    division: 'American East',
+    league: 'American',
+    color: '#3971b9',
+  },
+  {
+    name: 'Blue Jays',
+    abbreviation: 'TOR',
+    division: 'American East',
+    league: 'American',
+    color: '#287f99',
+  },
+  {
+    name: 'White Sox',
+    abbreviation: 'CWS',
+    division: 'American Central',
+    league: 'American',
+    color: '#3e4a56',
+  },
+  {
+    name: 'Guardians',
+    abbreviation: 'CLE',
+    division: 'American Central',
+    league: 'American',
+    color: '#913d52',
+  },
+  {
+    name: 'Tigers',
+    abbreviation: 'DET',
+    division: 'American Central',
+    league: 'American',
+    color: '#c76a31',
+  },
+  {
+    name: 'Royals',
+    abbreviation: 'KC',
+    division: 'American Central',
+    league: 'American',
+    color: '#315b9d',
+  },
+  {
+    name: 'Twins',
+    abbreviation: 'MIN',
+    division: 'American Central',
+    league: 'American',
+    color: '#b8343b',
+  },
+  {
+    name: 'Astros',
+    abbreviation: 'HOU',
+    division: 'American West',
+    league: 'American',
+    color: '#bf7131',
+  },
+  {
+    name: 'Angels',
+    abbreviation: 'LAA',
+    division: 'American West',
+    league: 'American',
+    color: '#a83845',
+  },
+  {
+    name: 'Athletics',
+    abbreviation: 'ATH',
+    division: 'American West',
+    league: 'American',
+    color: '#40734e',
+  },
+  {
+    name: 'Mariners',
+    abbreviation: 'SEA',
+    division: 'American West',
+    league: 'American',
+    color: '#286c67',
+  },
+  {
+    name: 'Rangers',
+    abbreviation: 'TEX',
+    division: 'American West',
+    league: 'American',
+    color: '#3971b9',
+  },
+  {
+    name: 'Braves',
+    abbreviation: 'ATL',
+    division: 'National East',
+    league: 'National',
+    color: '#315b9d',
+  },
+  {
+    name: 'Marlins',
+    abbreviation: 'MIA',
+    division: 'National East',
+    league: 'National',
+    color: '#25758c',
+  },
+  {
+    name: 'Mets',
+    abbreviation: 'NYM',
+    division: 'National East',
+    league: 'National',
+    color: '#d07832',
+  },
+  {
+    name: 'Phillies',
+    abbreviation: 'PHI',
+    division: 'National East',
+    league: 'National',
+    color: '#b8343b',
+  },
+  {
+    name: 'Nationals',
+    abbreviation: 'WSH',
+    division: 'National East',
+    league: 'National',
+    color: '#a83d49',
+  },
+  {
+    name: 'Cubs',
+    abbreviation: 'CHC',
+    division: 'National Central',
+    league: 'National',
+    color: '#315c9b',
+  },
+  {
+    name: 'Reds',
+    abbreviation: 'CIN',
+    division: 'National Central',
+    league: 'National',
+    color: '#b8343b',
+  },
+  {
+    name: 'Brewers',
+    abbreviation: 'MIL',
+    division: 'National Central',
+    league: 'National',
+    color: '#bd8a2c',
+  },
+  {
+    name: 'Pirates',
+    abbreviation: 'PIT',
+    division: 'National Central',
+    league: 'National',
+    color: '#343b3c',
+  },
+  {
+    name: 'Cardinals',
+    abbreviation: 'STL',
+    division: 'National Central',
+    league: 'National',
+    color: '#b63e49',
+  },
+  {
+    name: 'Diamondbacks',
+    abbreviation: 'ARI',
+    division: 'National West',
+    league: 'National',
+    color: '#8f3f48',
+  },
+  {
+    name: 'Rockies',
+    abbreviation: 'COL',
+    division: 'National West',
+    league: 'National',
+    color: '#55496c',
+  },
+  {
+    name: 'Dodgers',
+    abbreviation: 'LAD',
+    division: 'National West',
+    league: 'National',
+    color: '#3971b9',
+  },
+  {
+    name: 'Padres',
+    abbreviation: 'SD',
+    division: 'National West',
+    league: 'National',
+    color: '#80613b',
+  },
+  {
+    name: 'Giants',
+    abbreviation: 'SF',
+    division: 'National West',
+    league: 'National',
+    color: '#c46b32',
+  },
 ];
 
 const STEPS = [1, 2, 3, 4, 5, 6, 7];
 const GAMES_PER_ROUND = TEAMS.length / 2;
 const TWINS_FLIP_CHANCE = 0.51;
+const LEAGUES: League[] = ['American', 'National'];
+const DIVISIONS: Division[] = [
+  'American East',
+  'American Central',
+  'American West',
+  'National East',
+  'National Central',
+  'National West',
+];
+const SERIES_ROUND_NAMES: Record<SeriesRound, string> = {
+  'wild-card': 'Wild Card',
+  'division-series': 'Division Series',
+  'league-championship': 'League Championship',
+  'world-series': 'World Series',
+};
 
 function createSchedule(): Game[] {
   const anchor = TEAMS[0];
@@ -123,18 +372,27 @@ function advanceGame(game: Game, coinToss: number): Game {
 export class App implements OnDestroy {
   readonly teams = TEAMS;
   readonly steps = STEPS;
-  readonly divisions: Division[] = ['American', 'National'];
+  readonly leagues = LEAGUES;
+  readonly divisions = DIVISIONS;
   readonly games = signal<Game[]>(createSchedule());
   readonly selectedGameId = signal(1);
   readonly seasonRunning = signal(false);
   readonly playoffStage = signal<PlayoffStage>('not-started');
   readonly playoffGame = signal<Game | null>(null);
   readonly divisionChampions = signal<DivisionWinner[]>([]);
+  readonly leagueChampions = signal<Partial<Record<League, Team>>>({});
   readonly leagueChampion = signal<Team | null>(null);
-  readonly worldSeriesWins = signal<Record<string, number>>({});
-  readonly worldSeriesGameNumber = signal(0);
   readonly activeTiebreaker = signal<TiebreakerState | null>(null);
   readonly pendingTiebreakers = signal<TiebreakerState[]>([]);
+  readonly pendingLeagueSeries = signal<PlayoffSeries[]>([]);
+  readonly wildCardTeams = signal<Record<League, Team[]>>({ American: [], National: [] });
+  readonly activeSeries = signal<PlayoffSeries | null>(null);
+  readonly seriesQueue = signal<PlayoffSeries[]>([]);
+  readonly postseasonSeries = signal<PlayoffSeries[]>([]);
+  readonly seriesIndex = signal(0);
+  readonly completedSeriesWinners = signal<Record<string, Team>>({});
+  readonly playoffSeeds = signal<Record<string, number>>({});
+  readonly playoffSeedOrder = signal<Record<string, number>>({});
   readonly playoffRecords = signal<Record<string, { wins: number; losses: number }>>({});
   readonly divisionTitlesSaved = signal(false);
   readonly playoffSaved = signal(false);
@@ -152,7 +410,7 @@ export class App implements OnDestroy {
   readonly seasonProgress = computed(() => (this.playedGames() / this.games().length) * 100);
   readonly currentGame = computed(() => {
     const stage = this.playoffStage();
-    if (stage === 'tiebreaker' || stage === 'world-series') {
+    if (stage !== 'not-started' && stage !== 'complete') {
       return this.playoffGame();
     }
 
@@ -203,6 +461,8 @@ export class App implements OnDestroy {
     TeamSeasonRecord &
       Pick<SeasonRecord, 'seasonNumber' | 'completedAt'> & {
         divisionChampion: boolean;
+        americanLeagueChampion: boolean;
+        nationalLeagueChampion: boolean;
         leagueChampion: boolean;
       }
   > {
@@ -218,6 +478,14 @@ export class App implements OnDestroy {
                 divisionChampion: season.divisionChampions.some(
                   (champion) => champion.teamName === team.name,
                 ),
+                americanLeagueChampion:
+                  season.leagueChampions?.some(
+                    (champion) => champion.league === 'American' && champion.teamName === team.name,
+                  ) ?? false,
+                nationalLeagueChampion:
+                  season.leagueChampions?.some(
+                    (champion) => champion.league === 'National' && champion.teamName === team.name,
+                  ) ?? false,
                 leagueChampion: season.leagueChampion === team.name,
               },
             ]
@@ -243,6 +511,15 @@ export class App implements OnDestroy {
   }
 
   leagueChampionshipsFor(team: Team): number {
+    return this.seasonRecords().reduce(
+      (count, season) =>
+        count +
+        (season.leagueChampions?.filter((champion) => champion.teamName === team.name).length ?? 0),
+      0,
+    );
+  }
+
+  worldSeriesChampionshipsFor(team: Team): number {
     return this.seasonRecords().filter((season) => season.leagueChampion === team.name).length;
   }
 
@@ -316,8 +593,16 @@ export class App implements OnDestroy {
     this.divisionTitlesSaved.set(false);
     this.playoffSaved.set(false);
     this.leagueChampion.set(null);
-    this.worldSeriesWins.set({});
-    this.worldSeriesGameNumber.set(0);
+    this.leagueChampions.set({});
+    this.wildCardTeams.set({ American: [], National: [] });
+    this.completedSeriesWinners.set({});
+    this.playoffSeeds.set({});
+    this.playoffSeedOrder.set({});
+    this.playoffRecords.set({});
+    this.activeSeries.set(null);
+    this.seriesQueue.set([]);
+    this.postseasonSeries.set([]);
+    this.seriesIndex.set(0);
 
     const champions: DivisionWinner[] = [];
     const tieBreakers: TiebreakerState[] = [];
@@ -326,26 +611,26 @@ export class App implements OnDestroy {
       if (leaders.length === 1) {
         champions.push({ division, team: leaders[0] });
       } else {
-        tieBreakers.push(this.createTiebreakerState(division, leaders));
+        tieBreakers.push({
+          label: `${division} division title`,
+          purpose: { kind: 'division', division },
+          candidates: leaders,
+          slots: 1,
+          gameNumber: 1,
+          eliminated: [],
+        });
       }
     }
 
     this.divisionChampions.set(champions);
     this.pendingTiebreakers.set(tieBreakers.slice(1));
-    this.playoffRecords.set({});
+    this.pendingLeagueSeries.set([]);
     if (tieBreakers.length > 0) {
-      const firstTiebreaker = tieBreakers[0];
-      this.activeTiebreaker.set(firstTiebreaker);
-      this.playoffStage.set('tiebreaker');
-      this.setTiebreakerGame(firstTiebreaker);
-      this.startPlayoffClock();
-      this.flipMessage.set(
-        `${firstTiebreaker.division} division tie-breaker. First to step 7 advances.`,
-      );
+      this.beginTiebreaker(tieBreakers[0]);
       return;
     }
 
-    this.beginWorldSeries();
+    this.prepareWildCardTiebreakers();
   }
 
   retrySavePlayoffs(): void {
@@ -357,8 +642,11 @@ export class App implements OnDestroy {
   }
 
   retrySaveDivisionChampions(): void {
+    const stage = this.playoffStage();
     if (
-      this.playoffStage() !== 'world-series' ||
+      stage === 'not-started' ||
+      stage === 'tiebreaker' ||
+      stage === 'complete' ||
       this.seasonSaving() ||
       this.seasonRunning() ||
       this.divisionTitlesSaved()
@@ -376,17 +664,78 @@ export class App implements OnDestroy {
   }
 
   seriesWinsFor(team: Team): number {
-    return this.worldSeriesWins()[team.name] ?? 0;
+    return this.activeSeries()?.wins[team.name] ?? 0;
   }
 
-  worldSeriesScore(): string {
-    const american = this.divisionChampionFor('American');
-    const national = this.divisionChampionFor('National');
-    if (!american || !national) {
+  seriesScore(): string {
+    const series = this.activeSeries();
+    if (!series) {
       return '0–0';
     }
 
-    return `${this.seriesWinsFor(american)}–${this.seriesWinsFor(national)}`;
+    return `${this.seriesWinsFor(series.highSeed)}–${this.seriesWinsFor(series.lowSeed)}`;
+  }
+
+  seedFor(team: Team): number | null {
+    return this.playoffSeeds()[team.name] ?? null;
+  }
+
+  postseasonFieldFor(league: League): SeededTeam[] {
+    const divisionWinners = this.sortForSeed(
+      this.divisionChampions()
+        .filter((champion) => champion.team.league === league)
+        .map((champion) => champion.team),
+      league,
+      'division-winners',
+    );
+    const wildCards = this.sortForSeed(this.wildCardTeams()[league], league, 'wild-cards');
+    return [
+      ...divisionWinners.map((team, index) => ({ team, seed: index + 1, divisionChampion: true })),
+      ...wildCards.map((team, index) => ({ team, seed: index + 4, divisionChampion: false })),
+    ];
+  }
+
+  seriesRoundLabel(): string {
+    const stage = this.playoffStage();
+    if (stage === 'wild-card') {
+      return 'WILD CARD SERIES';
+    }
+    if (stage === 'division-series') {
+      return 'DIVISION SERIES';
+    }
+    if (stage === 'league-championship') {
+      return 'LEAGUE CHAMPIONSHIP SERIES';
+    }
+    return 'WORLD SERIES';
+  }
+
+  seriesName(series: PlayoffSeries): string {
+    return series.league
+      ? `${series.league} ${SERIES_ROUND_NAMES[series.round]}`
+      : SERIES_ROUND_NAMES[series.round];
+  }
+
+  playoffContext(): string {
+    if (this.playoffStage() === 'tiebreaker') {
+      return `${this.activeTiebreaker()?.label ?? 'PLAYOFF'} TIEBREAKER`.toUpperCase();
+    }
+
+    const series = this.activeSeries();
+    return series?.league
+      ? `${series.league.toUpperCase()} LEAGUE · ${this.seriesRoundLabel()}`
+      : this.seriesRoundLabel();
+  }
+
+  playoffTitle(): string {
+    if (this.playoffStage() === 'tiebreaker') {
+      return 'One game decides who advances.';
+    }
+
+    if (this.playoffStage() === 'world-series') {
+      return 'A best-of-seven World Series.';
+    }
+
+    return `Best-of-seven ${this.seriesRoundLabel().toLowerCase()}.`;
   }
 
   selectGame(game: Game): void {
@@ -423,12 +772,20 @@ export class App implements OnDestroy {
     this.playoffStage.set('not-started');
     this.playoffGame.set(null);
     this.divisionChampions.set([]);
+    this.leagueChampions.set({});
     this.leagueChampion.set(null);
-    this.worldSeriesWins.set({});
-    this.worldSeriesGameNumber.set(0);
+    this.activeSeries.set(null);
+    this.seriesQueue.set([]);
+    this.postseasonSeries.set([]);
+    this.seriesIndex.set(0);
+    this.completedSeriesWinners.set({});
+    this.playoffSeeds.set({});
+    this.playoffSeedOrder.set({});
     this.playoffRecords.set({});
+    this.wildCardTeams.set({ American: [], National: [] });
     this.activeTiebreaker.set(null);
     this.pendingTiebreakers.set([]);
+    this.pendingLeagueSeries.set([]);
     this.divisionTitlesSaved.set(false);
     this.seasonSaved.set(false);
     this.playoffSaved.set(false);
@@ -492,6 +849,7 @@ export class App implements OnDestroy {
         ...this.recordFor(team),
       })),
       divisionChampions: [],
+      leagueChampions: [],
       leagueChampion: null,
     };
 
@@ -521,7 +879,7 @@ export class App implements OnDestroy {
     }
 
     const updatedGame = advanceGame(game, Math.random());
-    if (this.playoffStage() === 'tiebreaker' || this.playoffStage() === 'world-series') {
+    if (this.playoffStage() !== 'not-started' && this.playoffStage() !== 'complete') {
       this.playoffGame.set(updatedGame);
     } else {
       this.replaceGame(updatedGame);
@@ -535,14 +893,13 @@ export class App implements OnDestroy {
       return;
     }
 
-    if (this.playoffStage() === 'tiebreaker') {
+    if (this.playoffStage() !== 'not-started' && this.playoffStage() !== 'complete') {
       this.recordPlayoffResult(updatedGame, updatedGame.winner);
-      this.finishTiebreakerGame(updatedGame.winner);
-      return;
-    }
-    if (this.playoffStage() === 'world-series') {
-      this.recordPlayoffResult(updatedGame, updatedGame.winner);
-      this.finishWorldSeriesGame(updatedGame.winner);
+      if (this.playoffStage() === 'tiebreaker') {
+        this.finishTiebreakerGame(updatedGame.winner);
+      } else {
+        this.finishSeriesGame(updatedGame.winner);
+      }
       return;
     }
 
@@ -590,140 +947,529 @@ export class App implements OnDestroy {
   private divisionLeaders(division: Division): Team[] {
     const standings = this.gamesForDivision(division);
     const mostWins = Math.max(...standings.map((team) => this.recordFor(team).wins));
-    return standings.filter((team) => this.recordFor(team).wins === mostWins);
+    return standings
+      .filter((team) => this.recordFor(team).wins === mostWins)
+      .sort((first, second) => first.name.localeCompare(second.name));
   }
 
-  private createTiebreakerState(division: Division, candidates: Team[]): TiebreakerState {
-    const pairings: Array<[Team, Team]> = [];
-    for (let first = 0; first < candidates.length; first += 1) {
-      for (let second = first + 1; second < candidates.length; second += 1) {
-        pairings.push([candidates[first], candidates[second]]);
-      }
-    }
-
-    return {
-      division,
-      candidates,
-      pairings,
-      pairingIndex: 0,
-      wins: Object.fromEntries(candidates.map((team) => [team.name, 0])),
-    };
+  private sortByRecord(teams: Team[]): Team[] {
+    return [...teams].sort((first, second) => {
+      const firstRecord = this.recordFor(first);
+      const secondRecord = this.recordFor(second);
+      return (
+        secondRecord.wins - firstRecord.wins ||
+        firstRecord.losses - secondRecord.losses ||
+        first.name.localeCompare(second.name)
+      );
+    });
   }
 
-  private setTiebreakerGame(state: TiebreakerState): void {
-    const pairing = state.pairings[state.pairingIndex];
-    if (!pairing) {
-      this.storageError.set('The division tiebreaker schedule is empty.');
+  private sortForSeed(
+    teams: Team[],
+    league: League,
+    pool: 'division-winners' | 'wild-cards',
+  ): Team[] {
+    const orders = this.playoffSeedOrder();
+    return [...teams].sort((first, second) => {
+      const firstRecord = this.recordFor(first);
+      const secondRecord = this.recordFor(second);
+      return (
+        secondRecord.wins - firstRecord.wins ||
+        firstRecord.losses - secondRecord.losses ||
+        (orders[`${league}:${pool}:${first.name}`] ?? Number.MAX_SAFE_INTEGER) -
+          (orders[`${league}:${pool}:${second.name}`] ?? Number.MAX_SAFE_INTEGER) ||
+        first.name.localeCompare(second.name)
+      );
+    });
+  }
+
+  private beginTiebreaker(state: TiebreakerState): void {
+    if (state.candidates.length < 2 || state.candidates.length <= state.slots) {
+      this.storageError.set('The playoff tiebreaker does not have enough tied teams.');
       this.stopGameClock();
       return;
     }
 
-    this.playoffGame.set(this.createPlayoffGame(state.pairingIndex + 1, pairing[0], pairing[1]));
+    this.activeTiebreaker.set(state);
+    this.playoffStage.set('tiebreaker');
+    this.playoffGame.set(
+      this.createPlayoffGame(state.gameNumber, state.candidates[0], state.candidates[1]),
+    );
+    this.flipMessage.set(`${state.label} tiebreaker. One game decides who advances.`);
+    this.startPlayoffClock();
   }
 
   private finishTiebreakerGame(winner: Team): void {
     const state = this.activeTiebreaker();
-    if (!state) {
+    const game = this.playoffGame();
+    if (!state || !game) {
       this.storageError.set('The division tiebreaker has no active matchup.');
       this.stopGameClock();
       return;
     }
 
-    const wins = { ...state.wins, [winner.name]: (state.wins[winner.name] ?? 0) + 1 };
-    const nextPairingIndex = state.pairingIndex + 1;
-    if (nextPairingIndex < state.pairings.length) {
-      const nextState = { ...state, wins, pairingIndex: nextPairingIndex };
+    const loser = game.away.name === winner.name ? game.home : game.away;
+    const survivors = [
+      winner,
+      ...state.candidates.filter((team) => team.name !== winner.name && team.name !== loser.name),
+    ];
+    if (survivors.length > state.slots) {
+      const nextState = {
+        ...state,
+        candidates: survivors,
+        gameNumber: state.gameNumber + 1,
+        eliminated: state.purpose.kind === 'seed' ? [loser, ...state.eliminated] : state.eliminated,
+      };
       this.activeTiebreaker.set(nextState);
-      this.setTiebreakerGame(nextState);
-      this.flipMessage.set(
-        `${winner.name} wins the tiebreaker game. Another ${state.division} matchup is next.`,
+      this.playoffGame.set(
+        this.createPlayoffGame(
+          nextState.gameNumber,
+          nextState.candidates[0],
+          nextState.candidates[1],
+        ),
       );
-      return;
-    }
-
-    const mostWins = Math.max(...state.candidates.map((team) => wins[team.name] ?? 0));
-    const remainingTiedTeams = state.candidates.filter(
-      (team) => (wins[team.name] ?? 0) === mostWins,
-    );
-    if (remainingTiedTeams.length > 1) {
-      const nextState = this.createTiebreakerState(state.division, remainingTiedTeams);
-      this.activeTiebreaker.set(nextState);
-      this.setTiebreakerGame(nextState);
-      this.flipMessage.set(`${state.division} is still tied. A deciding tiebreaker round is next.`);
-      return;
-    }
-
-    const divisionChampion = remainingTiedTeams[0];
-    this.divisionChampions.update((champions) => [
-      ...champions.filter((champion) => champion.division !== state.division),
-      { division: state.division, team: divisionChampion },
-    ]);
-
-    const [nextDivision, ...remainingDivisions] = this.pendingTiebreakers();
-    this.pendingTiebreakers.set(remainingDivisions);
-    if (nextDivision) {
-      this.activeTiebreaker.set(nextDivision);
-      this.setTiebreakerGame(nextDivision);
-      this.flipMessage.set(
-        `${divisionChampion.name} wins the ${state.division} division. ${nextDivision.division} tiebreaker is next.`,
-      );
+      this.flipMessage.set(`${winner.name} advances in the ${state.label} tiebreaker.`);
       return;
     }
 
     this.activeTiebreaker.set(null);
-    this.flipMessage.set(`${divisionChampion.name} wins the ${state.division} division.`);
-    this.beginWorldSeries();
+    if (state.purpose.kind === 'division') {
+      const { division } = state.purpose;
+      const divisionChampion = survivors[0];
+      this.divisionChampions.update((champions) => [
+        ...champions.filter((champion) => champion.division !== division),
+        { division, team: divisionChampion },
+      ]);
+      this.flipMessage.set(`${divisionChampion.name} wins the ${division} tiebreaker.`);
+    } else if (state.purpose.kind === 'wild-card') {
+      const { league, secureTeams } = state.purpose;
+      this.wildCardTeams.update((wildCards) => ({
+        ...wildCards,
+        [league]: [...secureTeams, ...survivors],
+      }));
+      this.flipMessage.set(
+        `${survivors.map((team) => team.name).join(', ')} advance as wild cards.`,
+      );
+    } else if (state.purpose.kind === 'seed') {
+      const { league, pool } = state.purpose;
+      const ranking = [winner, loser, ...state.eliminated];
+      this.playoffSeedOrder.update((orders) => ({
+        ...orders,
+        ...Object.fromEntries(
+          ranking.map((team, index) => [`${league}:${pool}:${team.name}`, index]),
+        ),
+      }));
+      this.flipMessage.set(`${winner.name} wins the ${state.label} seed tiebreaker.`);
+    } else if (state.purpose.kind === 'league-series-home-field') {
+      const { league } = state.purpose;
+      this.pendingLeagueSeries.update((series) => [
+        ...series,
+        this.createSeries(
+          `${league}-league-championship`,
+          'league-championship',
+          league,
+          winner,
+          loser,
+        ),
+      ]);
+      const [nextTiebreaker, ...remainingTiebreakers] = this.pendingTiebreakers();
+      this.pendingTiebreakers.set(remainingTiebreakers);
+      if (nextTiebreaker) {
+        this.beginTiebreaker(nextTiebreaker);
+      } else {
+        this.startSeriesRound('league-championship', this.pendingLeagueSeries());
+      }
+      return;
+    } else {
+      this.beginWorldSeries(winner, loser);
+      return;
+    }
+
+    const [nextTiebreaker, ...remainingTiebreakers] = this.pendingTiebreakers();
+    this.pendingTiebreakers.set(remainingTiebreakers);
+    if (nextTiebreaker) {
+      this.beginTiebreaker(nextTiebreaker);
+      return;
+    }
+
+    if (state.purpose.kind === 'division') {
+      this.prepareWildCardTiebreakers();
+    } else if (state.purpose.kind === 'wild-card') {
+      this.prepareSeedTiebreakers();
+    } else if (state.purpose.kind === 'seed') {
+      this.buildWildCardRound();
+    }
   }
 
-  private beginWorldSeries(): void {
-    const american = this.divisionChampionFor('American');
-    const national = this.divisionChampionFor('National');
-    if (!american || !national) {
-      this.storageError.set('Both division champions must be decided before the World Series.');
-      this.stopGameClock();
+  private prepareWildCardTiebreakers(): void {
+    const selections: Record<League, Team[]> = { American: [], National: [] };
+    const tieBreakers: TiebreakerState[] = [];
+
+    for (const league of this.leagues) {
+      const divisionChampions = this.divisionChampions()
+        .filter((champion) => champion.team.league === league)
+        .map((champion) => champion.team);
+      const nonChampions = this.sortByRecord(
+        this.teams.filter(
+          (team) =>
+            team.league === league &&
+            !divisionChampions.some((champion) => champion.name === team.name),
+        ),
+      );
+      let slots = 3;
+      let index = 0;
+      while (slots > 0 && index < nonChampions.length) {
+        const wins = this.recordFor(nonChampions[index]).wins;
+        const tiedTeams = nonChampions
+          .slice(index)
+          .filter((team) => this.recordFor(team).wins === wins);
+        if (tiedTeams.length <= slots) {
+          selections[league].push(...tiedTeams);
+          slots -= tiedTeams.length;
+          index += tiedTeams.length;
+          continue;
+        }
+
+        tieBreakers.push({
+          label: `${league} League Wild Card cutoff`,
+          purpose: {
+            kind: 'wild-card',
+            league,
+            secureTeams: selections[league],
+          },
+          candidates: tiedTeams,
+          slots,
+          gameNumber: 1,
+          eliminated: [],
+        });
+        break;
+      }
+
+      if (slots === 0) {
+        continue;
+      }
+      if (
+        tieBreakers.every(
+          (state) => state.purpose.kind !== 'wild-card' || state.purpose.league !== league,
+        )
+      ) {
+        this.storageError.set(`${league} League does not have three wild card teams.`);
+        this.stopGameClock();
+        return;
+      }
+    }
+
+    this.wildCardTeams.set(selections);
+    this.pendingTiebreakers.set(tieBreakers.slice(1));
+    if (tieBreakers.length > 0) {
+      this.beginTiebreaker(tieBreakers[0]);
       return;
+    }
+
+    this.prepareSeedTiebreakers();
+  }
+
+  private prepareSeedTiebreakers(): void {
+    const tieBreakers: TiebreakerState[] = [];
+    for (const league of this.leagues) {
+      const pools: Array<{
+        name: 'division-winners' | 'wild-cards';
+        teams: Team[];
+      }> = [
+        {
+          name: 'division-winners',
+          teams: this.divisionChampions()
+            .filter((champion) => champion.team.league === league)
+            .map((champion) => champion.team),
+        },
+        { name: 'wild-cards', teams: this.wildCardTeams()[league] },
+      ];
+
+      for (const pool of pools) {
+        const sorted = this.sortByRecord(pool.teams);
+        let index = 0;
+        while (index < sorted.length) {
+          const wins = this.recordFor(sorted[index]).wins;
+          const tiedTeams = sorted
+            .slice(index)
+            .filter((team) => this.recordFor(team).wins === wins);
+          if (tiedTeams.length > 1) {
+            tieBreakers.push({
+              label: `${league} League ${pool.name === 'division-winners' ? 'division-winner' : 'wild-card'} seeding`,
+              purpose: { kind: 'seed', league, pool: pool.name },
+              candidates: tiedTeams,
+              slots: 1,
+              gameNumber: 1,
+              eliminated: [],
+            });
+          }
+          index += tiedTeams.length;
+        }
+      }
+    }
+
+    this.pendingTiebreakers.set(tieBreakers.slice(1));
+    if (tieBreakers.length > 0) {
+      this.beginTiebreaker(tieBreakers[0]);
+      return;
+    }
+
+    this.buildWildCardRound();
+  }
+
+  private buildWildCardRound(): void {
+    const series: PlayoffSeries[] = [];
+    for (const league of this.leagues) {
+      const divisionWinners = this.sortForSeed(
+        this.divisionChampions()
+          .filter((champion) => champion.team.league === league)
+          .map((champion) => champion.team),
+        league,
+        'division-winners',
+      );
+      const wildCards = this.sortForSeed(this.wildCardTeams()[league], league, 'wild-cards');
+      if (divisionWinners.length !== 3 || wildCards.length !== 3) {
+        this.storageError.set(
+          `${league} League needs three division winners and three wild cards.`,
+        );
+        this.stopGameClock();
+        return;
+      }
+
+      const seededTeams = [
+        ...divisionWinners.map((team, index) => ({ team, seed: index + 1 })),
+        ...wildCards.map((team, index) => ({ team, seed: index + 4 })),
+      ];
+      for (const seeded of seededTeams) {
+        this.playoffSeeds.update((seeds) => ({ ...seeds, [seeded.team.name]: seeded.seed }));
+      }
+      series.push(
+        this.createSeries(
+          `${league}-wild-card-3-6`,
+          'wild-card',
+          league,
+          seededTeams[2].team,
+          seededTeams[5].team,
+        ),
+        this.createSeries(
+          `${league}-wild-card-4-5`,
+          'wild-card',
+          league,
+          seededTeams[3].team,
+          seededTeams[4].team,
+        ),
+      );
     }
 
     this.stopGameClock();
-    this.playoffStage.set('world-series');
-    this.worldSeriesGameNumber.set(1);
-    this.worldSeriesWins.set({ [american.name]: 0, [national.name]: 0 });
-    this.playoffGame.set(this.createPlayoffGame(1, american, national));
-    this.flipMessage.set('Saving division champions before the World Series begins.');
+    this.startSeriesRound('wild-card', series);
+    this.flipMessage.set('The 12-team postseason field is set. Wild Card Series are up next.');
     void this.persistDivisionChampions();
   }
 
-  private finishWorldSeriesGame(winner: Team): void {
-    const wins = {
-      ...this.worldSeriesWins(),
-      [winner.name]: (this.worldSeriesWins()[winner.name] ?? 0) + 1,
-    };
-    this.worldSeriesWins.set(wins);
-
-    if (wins[winner.name] >= 2) {
-      this.leagueChampion.set(winner);
-      this.playoffStage.set('complete');
-      this.playoffGame.set(null);
-      this.flipMessage.set(`${winner.name} wins the World Series and the league championship.`);
-      this.stopGameClock();
-      void this.persistPlayoffChampionships();
+  private advancePlayoffRound(round: SeriesRound): void {
+    const winners = this.completedSeriesWinners();
+    if (round === 'wild-card') {
+      const series = this.leagues.flatMap((league) => [
+        this.createSeries(
+          `${league}-division-1`,
+          'division-series',
+          league,
+          this.teamForSeed(league, 1),
+          this.requiredSeriesWinner(`${league}-wild-card-4-5`, winners),
+        ),
+        this.createSeries(
+          `${league}-division-2`,
+          'division-series',
+          league,
+          this.teamForSeed(league, 2),
+          this.requiredSeriesWinner(`${league}-wild-card-3-6`, winners),
+        ),
+      ]);
+      this.startSeriesRound('division-series', series);
       return;
     }
 
-    const gameNumber = this.worldSeriesGameNumber() + 1;
-    const american = this.divisionChampionFor('American');
-    const national = this.divisionChampionFor('National');
-    if (!american || !national) {
-      this.storageError.set('Both division champions must be decided before the World Series.');
+    if (round === 'division-series') {
+      const series: PlayoffSeries[] = [];
+      const tieBreakers: TiebreakerState[] = [];
+      for (const league of this.leagues) {
+        const finalists = this.sortByRecord([
+          this.requiredSeriesWinner(`${league}-division-1`, winners),
+          this.requiredSeriesWinner(`${league}-division-2`, winners),
+        ]);
+        if (this.recordFor(finalists[0]).wins === this.recordFor(finalists[1]).wins) {
+          tieBreakers.push({
+            label: `${league} League Championship home-field advantage`,
+            purpose: { kind: 'league-series-home-field', league },
+            candidates: finalists,
+            slots: 1,
+            gameNumber: 1,
+            eliminated: [],
+          });
+        } else {
+          series.push(
+            this.createSeries(
+              `${league}-league-championship`,
+              'league-championship',
+              league,
+              finalists[0],
+              finalists[1],
+            ),
+          );
+        }
+      }
+
+      this.pendingLeagueSeries.set(series);
+      this.pendingTiebreakers.set(tieBreakers.slice(1));
+      if (tieBreakers.length > 0) {
+        this.beginTiebreaker(tieBreakers[0]);
+      } else {
+        this.startSeriesRound('league-championship', series);
+      }
+      return;
+    }
+
+    if (round === 'league-championship') {
+      const american = this.requiredSeriesWinner('American-league-championship', winners);
+      const national = this.requiredSeriesWinner('National-league-championship', winners);
+      this.leagueChampions.set({ American: american, National: national });
+      const americanWins = this.recordFor(american).wins;
+      const nationalWins = this.recordFor(national).wins;
+      if (americanWins === nationalWins) {
+        this.beginTiebreaker({
+          label: 'World Series home-field advantage',
+          purpose: { kind: 'world-series-home-field' },
+          candidates: [american, national],
+          slots: 1,
+          gameNumber: 1,
+          eliminated: [],
+        });
+        return;
+      }
+
+      this.beginWorldSeries(
+        americanWins > nationalWins ? american : national,
+        americanWins > nationalWins ? national : american,
+      );
+      return;
+    }
+
+    const champion = this.requiredSeriesWinner('world-series', winners);
+    this.leagueChampion.set(champion);
+    this.playoffStage.set('complete');
+    this.activeSeries.set(null);
+    this.playoffGame.set(null);
+    this.flipMessage.set(`${champion.name} wins the World Series and the league championship.`);
+    this.stopGameClock();
+    void this.persistPlayoffChampionships();
+  }
+
+  private finishSeriesGame(winner: Team): void {
+    const series = this.activeSeries();
+    if (!series) {
+      this.storageError.set('The current postseason series could not be found.');
       this.stopGameClock();
       return;
     }
 
-    this.worldSeriesGameNumber.set(gameNumber);
-    this.playoffGame.set(this.createPlayoffGame(gameNumber, american, national));
+    const wins = { ...series.wins, [winner.name]: (series.wins[winner.name] ?? 0) + 1 };
+    if (wins[winner.name] === 4) {
+      this.completedSeriesWinners.update((results) => ({ ...results, [series.id]: winner }));
+      const nextIndex = this.seriesIndex() + 1;
+      if (nextIndex < this.seriesQueue().length) {
+        this.seriesIndex.set(nextIndex);
+        this.setActiveSeries(this.seriesQueue()[nextIndex]);
+        this.flipMessage.set(`${winner.name} wins the series. The next matchup is ready.`);
+      } else {
+        this.advancePlayoffRound(series.round);
+      }
+      return;
+    }
+
+    const updatedSeries = { ...series, wins, gameNumber: series.gameNumber + 1 };
+    this.activeSeries.set(updatedSeries);
+    this.playoffGame.set(this.createSeriesGame(updatedSeries));
     this.flipMessage.set(
-      `${winner.name} wins World Series Game ${gameNumber - 1}. The series score is ${wins[american.name]}–${wins[national.name]}.`,
+      `${winner.name} wins Game ${series.gameNumber}. Series score: ${this.seriesScore()}.`,
     );
+  }
+
+  private beginWorldSeries(highSeed: Team, lowSeed: Team): void {
+    this.startSeriesRound('world-series', [
+      this.createSeries('world-series', 'world-series', null, highSeed, lowSeed),
+    ]);
+    this.flipMessage.set('The World Series is ready. First to four wins is champion.');
+  }
+
+  private createSeries(
+    id: string,
+    round: SeriesRound,
+    league: League | null,
+    highSeed: Team,
+    lowSeed: Team,
+  ): PlayoffSeries {
+    return {
+      id,
+      round,
+      league,
+      highSeed,
+      lowSeed,
+      wins: { [highSeed.name]: 0, [lowSeed.name]: 0 },
+      gameNumber: 1,
+    };
+  }
+
+  private startSeriesRound(round: SeriesRound, series: PlayoffSeries[]): void {
+    if (series.length === 0) {
+      this.storageError.set(`The ${round} round has no scheduled series.`);
+      this.stopGameClock();
+      return;
+    }
+
+    this.playoffStage.set(round);
+    this.seriesQueue.set(series);
+    this.postseasonSeries.update((previous) => [...previous, ...series]);
+    this.seriesIndex.set(0);
+    this.setActiveSeries(series[0]);
+  }
+
+  private setActiveSeries(series: PlayoffSeries): void {
+    this.activeSeries.set(series);
+    this.playoffGame.set(this.createSeriesGame(series));
+  }
+
+  private createSeriesGame(series: PlayoffSeries): Game {
+    const highSeedHosts = [1, 2, 6, 7].includes(series.gameNumber);
+    return this.createPlayoffGame(
+      series.gameNumber,
+      highSeedHosts ? series.lowSeed : series.highSeed,
+      highSeedHosts ? series.highSeed : series.lowSeed,
+    );
+  }
+
+  private teamForSeed(league: League, seed: number): Team {
+    const divisionWinners = this.sortForSeed(
+      this.divisionChampions()
+        .filter((champion) => champion.team.league === league)
+        .map((champion) => champion.team),
+      league,
+      'division-winners',
+    );
+    const wildCards = this.sortForSeed(this.wildCardTeams()[league], league, 'wild-cards');
+    const team = seed <= 3 ? divisionWinners[seed - 1] : wildCards[seed - 4];
+    if (!team) {
+      throw new Error(`Could not find ${league} League seed ${seed}.`);
+    }
+    return team;
+  }
+
+  private requiredSeriesWinner(id: string, winners: Record<string, Team>): Team {
+    const winner = winners[id];
+    if (!winner) {
+      throw new Error(`The postseason series "${id}" has no winner.`);
+    }
+    return winner;
   }
 
   private createPlayoffGame(id: number, away: Team, home: Team): Game {
@@ -767,6 +1513,7 @@ export class App implements OnDestroy {
     this.storageError.set(null);
     const updatedSeason: SeasonRecord = {
       ...currentSeason,
+      leagueChampions: currentSeason.leagueChampions ?? [],
       divisionChampions: this.divisionChampions().map((champion): DivisionChampionRecord => ({
         division: champion.division,
         teamName: champion.team.name,
@@ -782,13 +1529,13 @@ export class App implements OnDestroy {
         ),
       );
       this.divisionTitlesSaved.set(true);
-      this.flipMessage.set('Division champions saved. The World Series is underway.');
+      this.flipMessage.set('Division champions saved. The postseason series are underway.');
       this.startPlayoffClock();
     } catch (error) {
       this.storageError.set(
         `Division champions could not be saved. ${this.errorDescription(error)}`,
       );
-      this.flipMessage.set('Saving division champions failed. Retry to start the World Series.');
+      this.flipMessage.set('Saving division champions failed. Retry to start the postseason.');
     } finally {
       this.seasonSaving.set(false);
     }
@@ -807,6 +1554,15 @@ export class App implements OnDestroy {
       this.storageError.set('The season archive is missing the championship record.');
       return;
     }
+    const leagueChampions: LeagueChampionRecord[] = [];
+    for (const league of this.leagues) {
+      const champion = this.leagueChampions()[league];
+      if (!champion) {
+        this.storageError.set(`The ${league} League champion is missing from the playoff record.`);
+        return;
+      }
+      leagueChampions.push({ league, teamName: champion.name });
+    }
 
     this.seasonSaving.set(true);
     this.storageError.set(null);
@@ -821,6 +1577,7 @@ export class App implements OnDestroy {
         division: champion.division,
         teamName: champion.team.name,
       })),
+      leagueChampions,
       leagueChampion: leagueChampion.name,
     };
 

@@ -307,6 +307,109 @@
   line-height: 1.4;
 }
 
+.postseason-field {
+  margin-top: 16px;
+  padding: 19px 22px;
+}
+
+.postseason-leagues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 25px;
+  margin-top: 18px;
+}
+
+.postseason-league h3 {
+  margin: 0 0 8px;
+  color: #647168;
+  font-family: 'Courier New', monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.postseason-seeds {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.postseason-seeds li {
+  display: grid;
+  grid-template-columns: 17px 25px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 31px;
+  border-bottom: 1px solid #efefe9;
+}
+
+.postseason-seed-number {
+  color: #a38a59;
+  font-family: 'Courier New', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.postseason-team-name {
+  overflow: hidden;
+  color: #34443c;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.postseason-seed-status {
+  color: #849087;
+  font-family: 'Courier New', monospace;
+  font-size: 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.postseason-series-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 20px;
+  margin: 18px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid #ecece6;
+  list-style: none;
+}
+
+.postseason-series-list li {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: #66736b;
+  font-size: 10px;
+}
+
+.postseason-series-number,
+.postseason-series-list strong,
+.postseason-series-list li > span:last-child {
+  font-family: 'Courier New', monospace;
+  font-size: 8px;
+}
+
+.postseason-series-number {
+  color: #a38a59;
+  text-align: center;
+}
+
+.postseason-series-list strong {
+  color: #294438;
+}
+
+.postseason-series-list li > span:last-child {
+  color: #929b93;
+}
+
 .note-dot,
 .caption-dot {
   width: 6px;
@@ -1171,7 +1274,7 @@
 
 .championship-totals {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 21px;
 }
@@ -1434,6 +1537,14 @@
 @media (max-width: 520px) {
   .app-shell {
     width: calc(100% - 22px);
+  }
+
+  .postseason-leagues {
+    grid-template-columns: 1fr;
+  }
+
+  .postseason-series-list {
+    grid-template-columns: 1fr;
   }
 
   .topbar {

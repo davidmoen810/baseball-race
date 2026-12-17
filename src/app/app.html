@@ -21,14 +21,16 @@
     <div class="season-status">
       <div class="season-status-copy">
         <span class="season-label">SEASON {{ seasonNumber().toString().padStart(2, '0') }}</span>
-        <span class="season-count">{{ playedGames() }} <span>/</span> 45 games</span>
+        <span class="season-count"
+          >{{ playedGames() }} <span>/</span> {{ games().length }} games</span
+        >
       </div>
       <div
         class="season-progress"
         role="progressbar"
         [attr.aria-valuenow]="playedGames()"
         aria-valuemin="0"
-        aria-valuemax="45"
+        [attr.aria-valuemax]="games().length"
         aria-label="Season progress"
       >
         <span [style.width.%]="seasonProgress()"></span>
@@ -61,7 +63,7 @@
           <span class="section-kicker">THE LEAGUE</span>
           <h2>Standings</h2>
         </div>
-        <span class="team-count">10 clubs</span>
+        <span class="team-count">30 clubs</span>
       </div>
 
       @for (division of divisions; track division) {
@@ -99,14 +101,14 @@
 
       <div class="standings-note">
         <span class="note-dot"></span>
-        <span>Every club plays the other nine once.</span>
+        <span>Every club plays the other 29 once.</span>
       </div>
     </aside>
 
     <section class="game-column" aria-label="Race game">
       @if (
         storageError() &&
-        (!seasonComplete() || playoffStage() === 'tiebreaker' || playoffStage() === 'world-series')
+        (!seasonComplete() || (playoffStage() !== 'not-started' && playoffStage() !== 'complete'))
       ) {
         <div class="persistence-error" role="alert">
           <span>{{ storageError() }}</span>
@@ -122,21 +124,15 @@
         <div class="game-heading">
           <div>
             <span class="section-kicker">
-              @if (playoffStage() === 'tiebreaker') {
-                {{ activeTiebreaker()?.division }} DIVISION <span class="kicker-slash">/</span>
-                TIEBREAKER
-              } @else if (playoffStage() === 'world-series') {
-                WORLD SERIES <span class="kicker-slash">/</span> GAME
-                {{ worldSeriesGameNumber() }}
+              @if (playoffStage() !== 'not-started') {
+                {{ playoffContext() }}
               } @else {
                 REGULAR SEASON <span class="kicker-slash">/</span> ROUND {{ roundFor(game) }}
               }
             </span>
             <h1>
-              @if (playoffStage() === 'tiebreaker') {
-                Division tiebreaker.
-              } @else if (playoffStage() === 'world-series') {
-                The World Series.
+              @if (playoffStage() !== 'not-started') {
+                {{ playoffTitle() }}
               } @else {
                 The race is on.
               }
@@ -144,13 +140,12 @@
           </div>
           <span class="match-number">
             @if (playoffStage() === 'tiebreaker') {
-              TIEBREAKER
-              <strong>{{ (activeTiebreaker()?.pairingIndex ?? 0) + 1 }}</strong>
-            } @else if (playoffStage() === 'world-series') {
-              GAME <strong>{{ worldSeriesGameNumber() }}</strong> <span>/ 3</span>
+              TIEBREAKER <strong>{{ activeTiebreaker()?.gameNumber }}</strong>
+            } @else if (activeSeries(); as series) {
+              GAME <strong>{{ series.gameNumber }}</strong> <span>/ 7</span>
             } @else {
               MATCH <strong>{{ game.id.toString().padStart(2, '0') }}</strong>
-              <span>/ 45</span>
+              <span>/ {{ games().length }}</span>
             }
           </span>
         </div>
@@ -160,26 +155,25 @@
             <div>
               <span class="section-kicker">
                 {{
-                  playoffStage() === 'world-series'
-                    ? 'WORLD SERIES · FIRST TO TWO WINS'
-                    : 'FIRST TO SEVEN'
+                  playoffStage() === 'not-started'
+                    ? 'FIRST TO SEVEN'
+                    : playoffStage() === 'tiebreaker'
+                      ? 'ONE-GAME TIEBREAKER'
+                      : 'FIRST TO FOUR SERIES WINS'
                 }}
               </span>
               <h2>
-                {{
-                  playoffStage() === 'world-series'
-                    ? 'A best-of-three series.'
-                    : 'One flip at a time.'
-                }}
+                {{ playoffStage() === 'not-started' ? 'One flip at a time.' : playoffTitle() }}
               </h2>
             </div>
             <span class="round-pill">
               @if (playoffStage() === 'tiebreaker') {
-                {{ activeTiebreaker()?.division }} TIEBREAKER
-              } @else if (playoffStage() === 'world-series') {
-                GAME {{ worldSeriesGameNumber() }} OF 3 <span>·</span> {{ worldSeriesScore() }}
+                {{ activeTiebreaker()?.label }} <span>·</span> GAME
+                {{ activeTiebreaker()?.gameNumber }}
+              } @else if (activeSeries(); as series) {
+                GAME {{ series.gameNumber }} OF 7 <span>·</span> {{ seriesScore() }}
               } @else {
-                ROUND {{ roundFor(game) }} <span>·</span> 5 MATCHUPS
+                ROUND {{ roundFor(game) }} <span>·</span> 15 MATCHUPS
               }
             </span>
           </div>
@@ -193,7 +187,13 @@
                 >{{ game.away.abbreviation }}</span
               >
               <div class="matchup-name">
-                <span class="division-tag">{{ game.away.division }} <span>·</span> AWAY</span>
+                <span class="division-tag">
+                  @if (seedFor(game.away); as seed) {
+                    {{ game.away.league }} #{{ seed }} <span>·</span> AWAY
+                  } @else {
+                    {{ game.away.division }} <span>·</span> AWAY
+                  }
+                </span>
                 <strong>{{ game.away.name }}</strong>
                 <span class="matchup-record"
                   >{{ recordFor(game.away).wins }}–{{ recordFor(game.away).losses }} record</span
@@ -207,7 +207,13 @@
             <div class="matchup-team matchup-home">
               <span class="score-number">{{ game.homeProgress }}</span>
               <div class="matchup-name">
-                <span class="division-tag">{{ game.home.division }} <span>·</span> HOME</span>
+                <span class="division-tag">
+                  @if (seedFor(game.home); as seed) {
+                    {{ game.home.league }} #{{ seed }} <span>·</span> HOME
+                  } @else {
+                    {{ game.home.division }} <span>·</span> HOME
+                  }
+                </span>
                 <strong>{{ game.home.name }}</strong>
                 <span class="matchup-record"
                   >{{ recordFor(game.home).wins }}–{{ recordFor(game.home).losses }} record</span
@@ -344,14 +350,19 @@
                     playoffStage() === 'not-started' ? 'Season in progress' : 'Playoffs in progress'
                   }}
                 </button>
-              } @else if (playoffStage() === 'world-series' && !divisionTitlesSaved()) {
+              } @else if (
+                playoffStage() !== 'not-started' &&
+                playoffStage() !== 'tiebreaker' &&
+                playoffStage() !== 'complete' &&
+                !divisionTitlesSaved()
+              ) {
                 <button
                   class="primary-button"
                   type="button"
                   (click)="retrySaveDivisionChampions()"
                   [disabled]="seasonSaving()"
                 >
-                  {{ seasonSaving() ? 'Saving division titles…' : 'Retry division title save' }}
+                  {{ seasonSaving() ? 'Saving division titles…' : 'Retry division-title save' }}
                 </button>
               } @else if (playoffStage() !== 'not-started') {
                 <button class="primary-button" type="button" disabled>Playoffs paused</button>
@@ -416,7 +427,9 @@
           </span>
           @if (playoffStage() === 'complete') {
             <h1>{{ leagueChampion()?.name }} are champions.</h1>
-            <p>The World Series is decided. The season’s titles are ready for the archive.</p>
+            <p>
+              The postseason bracket is complete. The season’s titles are ready for the archive.
+            </p>
             <div class="finale-champions">
               @for (division of divisions; track division) {
                 <div>
@@ -424,8 +437,14 @@
                   <strong>{{ divisionChampionFor(division)?.name }}</strong>
                 </div>
               }
+              @for (league of leagues; track league) {
+                <div>
+                  <span>{{ league }} League champion</span>
+                  <strong>{{ leagueChampions()[league]?.name }}</strong>
+                </div>
+              }
               <div>
-                <span>League champion</span>
+                <span>World Series champion</span>
                 <strong>{{ leagueChampion()?.name }}</strong>
               </div>
             </div>
@@ -447,8 +466,8 @@
           } @else {
             <h1>Regular season complete.</h1>
             <p>
-              The division leaders are set. Start the playoffs when you’re ready: any division
-              tiebreakers first, then a best-of-three World Series.
+              The 30-team season is complete. Start playoffs for six division winners and six wild
+              cards, seeded by record; tied playoff spots get a one-game tiebreaker.
             </p>
             @if (seasonSaving()) {
               <p class="archive-status" role="status">Saving team records to this browser…</p>
@@ -474,6 +493,70 @@
         </div>
       }
 
+      @if (playoffStage() !== 'not-started' && playoffStage() !== 'tiebreaker') {
+        <section class="postseason-field panel" aria-label="Postseason seeds and bracket">
+          <div class="panel-heading">
+            <div>
+              <span class="section-kicker">12-TEAM PLAYOFF</span>
+              <h2>{{ playoffStage() === 'complete' ? 'Final bracket' : 'Seeds &amp; byes' }}</h2>
+            </div>
+            @if (activeSeries(); as series) {
+              <span class="team-count">
+                {{ seriesRoundLabel() }} · SERIES {{ seriesIndex() + 1 }} OF
+                {{ seriesQueue().length }}
+              </span>
+            }
+          </div>
+          <div class="postseason-leagues">
+            @for (league of leagues; track league) {
+              <div class="postseason-league">
+                <h3>{{ league }} League</h3>
+                <ol class="postseason-seeds">
+                  @for (entry of postseasonFieldFor(league); track entry.team.name) {
+                    <li>
+                      <span class="postseason-seed-number">{{ entry.seed }}</span>
+                      <span class="team-badge" [style.background-color]="entry.team.color">
+                        {{ entry.team.abbreviation }}
+                      </span>
+                      <span class="postseason-team-name">{{ entry.team.name }}</span>
+                      <span class="postseason-seed-status">
+                        @if (entry.divisionChampion && entry.seed <= 2) {
+                          Division winner · Bye
+                        } @else if (entry.divisionChampion) {
+                          Division winner
+                        } @else {
+                          Wild card
+                        }
+                      </span>
+                    </li>
+                  }
+                </ol>
+              </div>
+            }
+          </div>
+          @if (postseasonSeries().length > 0) {
+            <ol class="postseason-series-list" aria-label="Playoff bracket results">
+              @for (series of postseasonSeries(); track series.id; let index = $index) {
+                <li>
+                  <span class="postseason-series-number">{{ index + 1 }}</span>
+                  <span
+                    >{{ seriesName(series) }}: {{ series.highSeed.name }} vs
+                    {{ series.lowSeed.name }}</span
+                  >
+                  @if (completedSeriesWinners()[series.id]; as winner) {
+                    <strong>{{ winner.name }} advances</strong>
+                  } @else if (activeSeries()?.id === series.id) {
+                    <strong>{{ seriesScore() }}</strong>
+                  } @else {
+                    <span>Upcoming</span>
+                  }
+                </li>
+              }
+            </ol>
+          }
+        </section>
+      }
+
       <div class="game-footnote">
         <span class="footnote-line"></span>
         <span>NO DICE. NO DO-OVERS. JUST THE FLIP.</span>
@@ -487,20 +570,22 @@
           <span class="section-kicker">THE ROAD AHEAD</span>
           <h2>Schedule</h2>
         </div>
-        <span class="schedule-total">45</span>
+        <span class="schedule-total">{{ games().length }}</span>
       </div>
 
       <div class="schedule-summary">
         <div class="schedule-summary-copy">
           <span>Season progress</span>
-          <strong>{{ playedGames() }} <span>of 45 played</span></strong>
+          <strong
+            >{{ playedGames() }} <span>of {{ games().length }} played</span></strong
+          >
         </div>
         <div
           class="schedule-progress"
           role="progressbar"
           [attr.aria-valuenow]="playedGames()"
           aria-valuemin="0"
-          aria-valuemax="45"
+          [attr.aria-valuemax]="games().length"
           aria-label="Games completed"
         >
           <span [style.width.%]="seasonProgress()"></span>
@@ -542,7 +627,7 @@
   <footer class="page-footer">
     <span>COIN FLIP LEAGUE <span class="footer-divider">·</span> EST. IN THE BACKYARD</span>
     <span
-      >10 TEAMS <span class="footer-divider">/</span> 2 DIVISIONS
+      >30 TEAMS <span class="footer-divider">/</span> 6 DIVISIONS
       <span class="footer-divider">/</span> 1 CHAMPION</span
     >
   </footer>
@@ -594,8 +679,12 @@
             <strong>{{ divisionChampionshipsFor(team) }}</strong>
           </div>
           <div>
-            <span>League titles</span>
+            <span>League pennants</span>
             <strong>{{ leagueChampionshipsFor(team) }}</strong>
+          </div>
+          <div>
+            <span>World Series titles</span>
+            <strong>{{ worldSeriesChampionshipsFor(team) }}</strong>
           </div>
         </section>
 
@@ -615,13 +704,24 @@
                   <span class="history-season-number">
                     Season {{ record.seasonNumber.toString().padStart(2, '0') }}
                   </span>
-                  @if (record.divisionChampion || record.leagueChampion) {
+                  @if (
+                    record.divisionChampion ||
+                    record.americanLeagueChampion ||
+                    record.nationalLeagueChampion ||
+                    record.leagueChampion
+                  ) {
                     <span class="history-awards">
                       @if (record.divisionChampion) {
                         <span class="division-award">Division champ</span>
                       }
+                      @if (record.americanLeagueChampion) {
+                        <span class="league-award">American League champ</span>
+                      }
+                      @if (record.nationalLeagueChampion) {
+                        <span class="league-award">National League champ</span>
+                      }
                       @if (record.leagueChampion) {
-                        <span class="league-award">League champ</span>
+                        <span class="league-award">World Series champ</span>
                       }
                     </span>
                   }

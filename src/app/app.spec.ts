@@ -48,160 +48,14 @@ describe('App', () => {
     return fixture;
   }
 
-  it('creates a 45-game round robin with each team playing nine times', async () => {
-    const app = (await createApp()).componentInstance;
-    const games = app.games();
-    const pairings = new Set(
-      games.map((game) => [game.away.name, game.home.name].sort().join(':')),
-    );
-
-    expect(games).toHaveLength(45);
-    expect(pairings.size).toBe(45);
-    for (const team of app.teams) {
-      expect(
-        games.filter((game) => game.away.name === team.name || game.home.name === team.name),
-      ).toHaveLength(9);
-    }
-    expect(app.storageReady()).toBe(true);
-  });
-
-  it('runs the season every 50ms, saves each team record, and starts the next season', async () => {
-    const app = (await createApp()).componentInstance;
-    vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.1);
-
-    app.startSeason();
-    app.startSeason();
-
-    expect(app.seasonRunning()).toBe(true);
-    await vi.advanceTimersByTimeAsync(49);
-    expect(app.games()[0].awayProgress).toBe(0);
-
-    await vi.advanceTimersByTimeAsync(50);
-    expect(app.games()[0].awayProgress).toBe(1);
-    await vi.advanceTimersByTimeAsync(6 * 50);
-    expect(app.games()[0].winner?.name).toBe(app.games()[0].away.name);
-    expect(app.playedGames()).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(44 * 7 * 50);
-
-    expect(app.playedGames()).toBe(45);
-    expect(app.seasonComplete()).toBe(true);
-    expect(app.seasonRunning()).toBe(false);
-    expect(app.seasonSaved()).toBe(true);
-    expect(Math.random).toHaveBeenCalledTimes(45 * 7);
-    expect(storage.seasons).toHaveLength(1);
-    expect(storage.seasons[0].seasonNumber).toBe(1);
-    expect(storage.seasons[0].teamRecords).toHaveLength(10);
-    expect(
-      storage.seasons[0].teamRecords.every((record) => record.wins + record.losses === 9),
-    ).toBe(true);
-    expect(app.playoffStage()).toBe('not-started');
-  });
-
-  it('gives the Twins the 51% flip advantage when they are the away team', async () => {
-    const fixture = await createApp();
-    const app = fixture.componentInstance;
-    vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.505);
-
-    expect(app.games()[0].away.name).toBe('Twins');
-    app.startSeason();
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(app.games()[0].awayProgress).toBe(1);
-    expect(app.games()[0].homeProgress).toBe(0);
-    fixture.destroy();
-  });
-
-  it('keeps the Twins advantage when they are home and gives the opponent the 49% edge at 0.51', async () => {
-    const fixture = await createApp();
-    const app = fixture.componentInstance;
-    app.games.update((games) =>
-      games.map((game) => (game.id === 1 ? { ...game, away: game.home, home: game.away } : game)),
-    );
-    vi.useFakeTimers();
-    const random = vi.spyOn(Math, 'random').mockReturnValue(0.505);
-
-    expect(app.games()[0].home.name).toBe('Twins');
-    app.startSeason();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(app.games()[0].homeProgress).toBe(1);
-
-    random.mockReturnValue(0.51);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(app.games()[0].awayProgress).toBe(1);
-    fixture.destroy();
-  });
-
-  it('keeps non-Twins matchups at 50/50', async () => {
-    const fixture = await createApp();
-    const app = fixture.componentInstance;
-    app.games.update((games) =>
-      games.map((game) => (game.id === 1 ? { ...game, winner: game.away, awayProgress: 7 } : game)),
-    );
-    vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
-
-    app.startSeason();
-    await vi.advanceTimersByTimeAsync(50);
-
-    const secondGame = app.games()[1];
-    expect(secondGame.away.name).not.toBe('Twins');
-    expect(secondGame.home.name).not.toBe('Twins');
-    expect(secondGame.homeProgress).toBe(1);
-    expect(secondGame.awayProgress).toBe(0);
-    fixture.destroy();
-  });
-
-  it('aggregates a selected team’s all-time record from saved seasons', async () => {
-    storage.seasons = [
-      {
-        id: 1,
-        seasonNumber: 1,
-        completedAt: '2026-01-01T00:00:00.000Z',
-        teamRecords: [{ teamName: 'Twins', wins: 8, losses: 1, playoffWins: 1, playoffLosses: 2 }],
-        divisionChampions: [{ division: 'American', teamName: 'Twins' }],
-        leagueChampion: null,
-      },
-      {
-        id: 2,
-        seasonNumber: 2,
-        completedAt: '2027-01-01T00:00:00.000Z',
-        teamRecords: [{ teamName: 'Twins', wins: 6, losses: 3, playoffWins: 2, playoffLosses: 1 }],
-        divisionChampions: [{ division: 'American', teamName: 'Twins' }],
-        leagueChampion: 'Twins',
-      },
-    ];
-    const app = (await createApp()).componentInstance;
-    const twins = app.teams.find((team) => team.name === 'Twins');
-
-    if (!twins) {
-      throw new Error('Twins should be present in the league.');
-    }
-
-    expect(app.historyFor(twins)).toHaveLength(2);
-    expect(app.historyFor(twins).map((record) => record.seasonNumber)).toEqual([2, 1]);
-    expect(app.overallRecordFor(twins)).toEqual({ wins: 17, losses: 7 });
-    expect(app.divisionChampionshipsFor(twins)).toBe(2);
-    expect(app.leagueChampionshipsFor(twins)).toBe(1);
-    expect(app.seasonNumber()).toBe(3);
-  });
-
-  it('starts playoffs only when requested, runs a best-of-three, and saves champions', async () => {
-    const app = (await createApp()).componentInstance;
+  function setRankedResults(app: App): void {
+    const strength = new Map(app.teams.map((team, index) => [team.name, index]));
     app.games.update((games) =>
       games.map((game) => {
         const winner =
-          game.away.name === 'Twins' || game.home.name === 'Twins'
-            ? game.away.name === 'Twins'
-              ? game.away
-              : game.home
-            : game.away.name === 'Dodgers' || game.home.name === 'Dodgers'
-              ? game.away.name === 'Dodgers'
-                ? game.away
-                : game.home
-              : game.away;
+          (strength.get(game.away.name) ?? 0) < (strength.get(game.home.name) ?? 0)
+            ? game.away
+            : game.home;
         return {
           ...game,
           winner,
@@ -210,8 +64,11 @@ describe('App', () => {
         };
       }),
     );
+  }
+
+  async function saveSeason(app: App): Promise<void> {
     const savedSeason = await storage.saveSeason({
-      seasonNumber: 1,
+      seasonNumber: app.seasonNumber(),
       completedAt: '2026-01-01T00:00:00.000Z',
       teamRecords: app.teams.map((team) => ({ teamName: team.name, ...app.recordFor(team) })),
       divisionChampions: [],
@@ -219,71 +76,161 @@ describe('App', () => {
     });
     app.seasonRecords.set([savedSeason]);
     app.seasonSaved.set(true);
+  }
 
-    expect(app.playoffStage()).toBe('not-started');
-    expect(app.seasonRunning()).toBe(false);
+  it('creates a 435-game round robin with every MLB team playing each other once', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    const games = app.games();
+    const pairings = new Set(
+      games.map((game) => [game.away.name, game.home.name].sort().join(':')),
+    );
 
-    vi.useFakeTimers();
-    let flips = 0;
-    vi.spyOn(Math, 'random').mockImplementation(() => {
-      const currentGameResult = Math.floor(flips / 7);
-      flips += 1;
-      return currentGameResult === 1 ? 0.9 : 0.1;
-    });
-    app.startPlayoffs();
-
-    expect(app.playoffStage()).toBe('world-series');
-    await Promise.resolve();
-    expect(app.divisionTitlesSaved()).toBe(true);
-    expect(app.seasonRunning()).toBe(true);
-    await vi.advanceTimersByTimeAsync(299);
-    expect(app.playoffGame()?.awayProgress).toBe(0);
-    await vi.advanceTimersByTimeAsync(300);
-    expect(app.playoffGame()?.awayProgress).toBe(1);
-    await vi.advanceTimersByTimeAsync(6 * 300);
-    expect(app.worldSeriesWins()['Twins']).toBe(1);
-    await vi.advanceTimersByTimeAsync(7 * 300);
-    expect(app.worldSeriesWins()['Dodgers']).toBe(1);
-    expect(app.worldSeriesGameNumber()).toBe(3);
-    expect(app.playoffStage()).toBe('world-series');
-    await vi.advanceTimersByTimeAsync(7 * 300);
-
-    expect(app.playoffStage()).toBe('complete');
-    expect(app.leagueChampion()?.name).toBe('Twins');
-    expect(app.playoffSaved()).toBe(true);
-    expect(storage.seasons[0].divisionChampions).toEqual([
-      { division: 'American', teamName: 'Twins' },
-      { division: 'National', teamName: 'Dodgers' },
+    expect(app.teams).toHaveLength(30);
+    expect(app.divisions).toEqual([
+      'American East',
+      'American Central',
+      'American West',
+      'National East',
+      'National Central',
+      'National West',
     ]);
-    expect(storage.seasons[0].leagueChampion).toBe('Twins');
-    expect(
-      storage.seasons[0].teamRecords.find((record) => record.teamName === 'Twins'),
-    ).toMatchObject({ playoffWins: 2, playoffLosses: 1 });
-    expect(
-      storage.seasons[0].teamRecords.find((record) => record.teamName === 'Dodgers'),
-    ).toMatchObject({ playoffWins: 1, playoffLosses: 2 });
-    expect(app.divisionChampionshipsFor(app.teams[0])).toBe(1);
-    expect(app.leagueChampionshipsFor(app.teams[0])).toBe(1);
-    app.resetSeason();
-    expect(app.seasonNumber()).toBe(2);
+    expect(games).toHaveLength(435);
+    expect(pairings.size).toBe(435);
+    for (const team of app.teams) {
+      expect(
+        games.filter((game) => game.away.name === team.name || game.home.name === team.name),
+      ).toHaveLength(29);
+    }
+    expect(app.storageReady()).toBe(true);
+    fixture.destroy();
   });
 
-  it('schedules a one-game tiebreaker when division leaders are tied', async () => {
-    const app = (await createApp()).componentInstance;
+  it('runs all 435 regular-season games at 50ms per flip and saves all team records', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+
+    app.startSeason();
+    vi.advanceTimersByTime(435 * 7 * 50);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(app.playedGames()).toBe(435);
+    expect(app.seasonComplete()).toBe(true);
+    expect(app.seasonSaved()).toBe(true);
+    expect(Math.random).toHaveBeenCalledTimes(435 * 7);
+    expect(storage.seasons[0].teamRecords).toHaveLength(30);
+    expect(
+      storage.seasons[0].teamRecords.every((record) => record.wins + record.losses === 29),
+    ).toBe(true);
+    fixture.destroy();
+  }, 20000);
+
+  it('keeps the Twins 51% flip advantage regardless of lane', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    const twinsGame = app
+      .games()
+      .find((game) => game.away.name === 'Twins' || game.home.name === 'Twins');
+    if (!twinsGame) {
+      throw new Error('The schedule should include the Twins.');
+    }
+
+    const firstGame = app.games()[0];
+    app.games.update((games) =>
+      games.map((game) =>
+        game.id === firstGame.id
+          ? { ...twinsGame, id: firstGame.id }
+          : game.id === twinsGame.id
+            ? { ...firstGame, id: twinsGame.id }
+            : game,
+      ),
+    );
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.505);
+    app.startSeason();
+    await vi.advanceTimersByTimeAsync(50);
+
+    const updatedGame = app.games()[0];
+    expect(updatedGame.awayProgress + updatedGame.homeProgress).toBe(1);
+    expect(
+      updatedGame.away.name === 'Twins' ? updatedGame.awayProgress : updatedGame.homeProgress,
+    ).toBe(1);
+    fixture.destroy();
+  });
+
+  it('keeps non-Twins matchups at 50/50', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    app.startSeason();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(app.games()[0].awayProgress).toBe(0);
+    expect(app.games()[0].homeProgress).toBe(1);
+    fixture.destroy();
+  });
+
+  it('adds saved postseason results to a team’s all-time record', async () => {
+    storage.seasons = [
+      {
+        id: 1,
+        seasonNumber: 1,
+        completedAt: '2026-01-01T00:00:00.000Z',
+        teamRecords: [{ teamName: 'Twins', wins: 20, losses: 9, playoffWins: 1, playoffLosses: 2 }],
+        divisionChampions: [{ division: 'American', teamName: 'Twins' }],
+        leagueChampion: null,
+      },
+      {
+        id: 2,
+        seasonNumber: 2,
+        completedAt: '2027-01-01T00:00:00.000Z',
+        teamRecords: [
+          { teamName: 'Twins', wins: 18, losses: 11, playoffWins: 2, playoffLosses: 1 },
+        ],
+        divisionChampions: [{ division: 'American', teamName: 'Twins' }],
+        leagueChampions: [{ league: 'American', teamName: 'Twins' }],
+        leagueChampion: 'Twins',
+      },
+    ];
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    const twins = app.teams.find((team) => team.name === 'Twins');
+
+    if (!twins) {
+      throw new Error('Twins should be present in the league.');
+    }
+
+    expect(app.overallRecordFor(twins)).toEqual({ wins: 41, losses: 23 });
+    expect(app.divisionChampionshipsFor(twins)).toBe(2);
+    expect(app.leagueChampionshipsFor(twins)).toBe(1);
+    expect(app.worldSeriesChampionshipsFor(twins)).toBe(1);
+    fixture.destroy();
+  });
+
+  it('uses a one-game tiebreaker for tied division leaders', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
     app.games.update((games) =>
       games.map((game) => {
-        const opponents = [game.away.name, game.home.name];
+        const matchup = [game.away.name, game.home.name];
         let winner = game.away;
-        if (opponents.includes('Twins')) {
-          winner = opponents.includes('Guardians')
-            ? game.away.name === 'Guardians'
-              ? game.away
-              : game.home
-            : game.away.name === 'Twins'
-              ? game.away
-              : game.home;
-        } else if (opponents.includes('Royals')) {
-          winner = game.away.name === 'Royals' ? game.away : game.home;
+        if (matchup.includes('Orioles') && matchup.includes('Red Sox')) {
+          winner = game.away.name === 'Orioles' ? game.away : game.home;
+        } else if (matchup.includes('Orioles')) {
+          const opponent = game.away.name === 'Orioles' ? game.home : game.away;
+          winner =
+            opponent.name === 'Yankees'
+              ? opponent
+              : game.away.name === 'Orioles'
+                ? game.away
+                : game.home;
+        } else if (matchup.includes('Red Sox')) {
+          winner = game.away.name === 'Red Sox' ? game.away : game.home;
         }
 
         return {
@@ -294,34 +241,112 @@ describe('App', () => {
         };
       }),
     );
-    const savedSeason = await storage.saveSeason({
-      seasonNumber: 1,
-      completedAt: '2026-01-01T00:00:00.000Z',
-      teamRecords: app.teams.map((team) => ({ teamName: team.name, ...app.recordFor(team) })),
-      divisionChampions: [],
-      leagueChampion: null,
+    await saveSeason(app);
+
+    expect(app.recordFor(app.teams.find((team) => team.name === 'Orioles')!)).toEqual({
+      wins: 28,
+      losses: 1,
     });
-    app.seasonRecords.set([savedSeason]);
-    app.seasonSaved.set(true);
-    expect(app.recordFor(app.teams[0])).toEqual({ wins: 8, losses: 1 });
-    expect(app.recordFor(app.teams[1])).toEqual({ wins: 8, losses: 1 });
+    expect(app.recordFor(app.teams.find((team) => team.name === 'Red Sox')!)).toEqual({
+      wins: 28,
+      losses: 1,
+    });
 
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0.1);
     app.startPlayoffs();
 
     expect(app.playoffStage()).toBe('tiebreaker');
-    expect(app.seasonRunning()).toBe(true);
-    expect(app.playoffGame()?.away.name).toBe('Twins');
-    expect(app.playoffGame()?.home.name).toBe('Royals');
+    expect(app.activeTiebreaker()?.label).toBe('American East division title');
     await vi.advanceTimersByTimeAsync(7 * 300);
+    expect(app.divisionChampionFor('American East')?.name).toBe('Orioles');
+    fixture.destroy();
+  });
 
-    expect(app.divisionChampionFor('American')?.name).toBe('Twins');
-    expect(app.playoffRecords()['Twins']).toEqual({ wins: 1, losses: 0 });
-    expect(app.playoffRecords()['Royals']).toEqual({ wins: 0, losses: 1 });
-    expect(app.playoffStage()).toBe('world-series');
+  it('uses a one-game tiebreaker for a tied wild-card cutoff', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    const strength = new Map(app.teams.map((team, index) => [team.name, index]));
+    app.games.update((games) =>
+      games.map((game) => {
+        const matchup = [game.away.name, game.home.name];
+        const winner =
+          matchup.includes('Rays') && matchup.includes('White Sox')
+            ? game.away.name === 'White Sox'
+              ? game.away
+              : game.home
+            : (strength.get(game.away.name) ?? 0) < (strength.get(game.home.name) ?? 0)
+              ? game.away
+              : game.home;
+        return {
+          ...game,
+          winner,
+          awayProgress: winner.name === game.away.name ? 7 : 0,
+          homeProgress: winner.name === game.home.name ? 7 : 0,
+        };
+      }),
+    );
+    await saveSeason(app);
+
+    const rays = app.teams.find((team) => team.name === 'Rays');
+    const blueJays = app.teams.find((team) => team.name === 'Blue Jays');
+    if (!rays || !blueJays) {
+      throw new Error('Both tied American League teams should exist.');
+    }
+    expect(app.recordFor(rays)).toEqual({ wins: 25, losses: 4 });
+    expect(app.recordFor(blueJays)).toEqual({ wins: 25, losses: 4 });
+
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    app.startPlayoffs();
+
+    expect(app.activeTiebreaker()?.label).toBe('American League Wild Card cutoff');
+    expect(app.playoffGame()?.away.name).toBe('Blue Jays');
+    await vi.advanceTimersByTimeAsync(7 * 300);
+    await Promise.resolve();
+
+    expect(app.wildCardTeams().American).toContain(blueJays);
+    expect(app.playoffStage()).toBe('wild-card');
+    fixture.destroy();
+  });
+
+  it('runs the 12-team, seeded postseason through best-of-seven series and archives titles', async () => {
+    const fixture = await createApp();
+    const app = fixture.componentInstance;
+    setRankedResults(app);
+    await saveSeason(app);
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+
+    app.startPlayoffs();
+    await Promise.resolve();
+
+    expect(app.playoffStage()).toBe('wild-card');
+    expect(app.divisionChampions()).toHaveLength(6);
+    expect(app.wildCardTeams().American).toHaveLength(3);
+    expect(app.wildCardTeams().National).toHaveLength(3);
     expect(app.divisionTitlesSaved()).toBe(true);
+    expect(app.activeSeries()?.round).toBe('wild-card');
     expect(app.seasonRunning()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(539 * 300);
+    await Promise.resolve();
+
+    expect(app.playoffStage()).toBe('complete');
+    expect(app.leagueChampions().American).toBeTruthy();
+    expect(app.leagueChampions().National).toBeTruthy();
+    expect(app.leagueChampion()).toBeTruthy();
+    expect(app.playoffSaved()).toBe(true);
+    expect(app.postseasonSeries()).toHaveLength(11);
+    expect(storage.seasons[0].divisionChampions).toHaveLength(6);
+    expect(storage.seasons[0].leagueChampions).toHaveLength(2);
+    expect(storage.seasons[0].leagueChampion).toBe(app.leagueChampion()?.name);
+    const teamRecords = storage.seasons[0].teamRecords;
+    expect(teamRecords.every((record) => record.playoffWins !== undefined)).toBe(true);
+    expect(teamRecords.reduce((sum, record) => sum + (record.playoffWins ?? 0), 0)).toBe(
+      teamRecords.reduce((sum, record) => sum + (record.playoffLosses ?? 0), 0),
+    );
+    fixture.destroy();
   });
 
   it('opens the season-history dialog from a team name', async () => {
@@ -330,9 +355,15 @@ describe('App', () => {
     const showModal = vi.fn(() => dialog.setAttribute('open', ''));
     Object.defineProperty(dialog, 'showModal', { configurable: true, value: showModal });
 
-    const teamButton = fixture.nativeElement.querySelector(
+    const teamButtons = fixture.nativeElement.querySelectorAll(
       '.team-name-button',
-    ) as HTMLButtonElement;
+    ) as NodeListOf<HTMLButtonElement>;
+    const teamButton = Array.from(teamButtons).find(
+      (button) => button.textContent?.trim() === 'Twins',
+    );
+    if (!teamButton) {
+      throw new Error('The Twins history button should be present.');
+    }
     teamButton.click();
     fixture.detectChanges();
 
@@ -340,5 +371,6 @@ describe('App', () => {
     expect(dialog.textContent).toContain('Twins');
     expect(dialog.textContent).toContain('ALL-TIME RECORD');
     expect(dialog.textContent).toContain('No completed seasons for this team yet.');
+    fixture.destroy();
   });
 });

@@ -47,6 +47,21 @@ describe('SeasonStorageService', () => {
     expect((await storage.getAllSeasons()).map((entry) => entry.seasonNumber)).toEqual([1, 2]);
   });
 
+  it('normalizes archived seasons that predate league pennant records', async () => {
+    const storage = new SeasonStorageService();
+    const savedSeason = await storage.saveSeason({
+      seasonNumber: 1,
+      completedAt: '2026-01-01T00:00:00.000Z',
+      teamRecords: [],
+      divisionChampions: [],
+      leagueChampion: null,
+    });
+
+    await storage.updateSeason({ ...savedSeason, leagueChampions: undefined });
+
+    expect((await storage.getAllSeasons())[0].leagueChampions).toEqual([]);
+  });
+
   it('updates division and league championships on the saved season', async () => {
     const storage = new SeasonStorageService();
     const savedSeason = await storage.saveSeason({

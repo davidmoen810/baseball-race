@@ -8,10 +8,16 @@ export interface TeamSeasonRecord {
   playoffLosses?: number;
 }
 
-export type DivisionName = 'American' | 'National';
+export type LeagueName = 'American' | 'National';
+export type DivisionName = 'American' | 'National' | `${LeagueName} ${'East' | 'Central' | 'West'}`;
 
 export interface DivisionChampionRecord {
   division: DivisionName;
+  teamName: string;
+}
+
+export interface LeagueChampionRecord {
+  league: LeagueName;
   teamName: string;
 }
 
@@ -21,6 +27,7 @@ export interface SeasonRecord {
   completedAt: string;
   teamRecords: TeamSeasonRecord[];
   divisionChampions: DivisionChampionRecord[];
+  leagueChampions?: LeagueChampionRecord[];
   leagueChampion: string | null;
 }
 
@@ -44,6 +51,7 @@ export class SeasonStorageService {
         seasons = request.result.map((season) => ({
           ...season,
           divisionChampions: season.divisionChampions ?? [],
+          leagueChampions: season.leagueChampions ?? [],
           leagueChampion: season.leagueChampion ?? null,
         }));
       };
@@ -61,14 +69,15 @@ export class SeasonStorageService {
 
   async saveSeason(season: SeasonRecord): Promise<SeasonRecord> {
     const database = await this.openDatabase();
+    const normalizedSeason = { ...season, leagueChampions: season.leagueChampions ?? [] };
 
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(SEASONS_STORE, 'readwrite');
-      const request = transaction.objectStore(SEASONS_STORE).add(season);
+      const request = transaction.objectStore(SEASONS_STORE).add(normalizedSeason);
       let savedSeason: SeasonRecord | null = null;
 
       request.onsuccess = () => {
-        savedSeason = { ...season, id: Number(request.result) };
+        savedSeason = { ...normalizedSeason, id: Number(request.result) };
       };
       transaction.oncomplete = () => {
         if (savedSeason) {
